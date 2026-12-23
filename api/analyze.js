@@ -83,6 +83,7 @@ const CHE_DO = {
   dinh_vi: { gio: 60, ngay: 200, maxAnh: 30, maxAnhB64: 200 * 1024 },
   ocr: { gio: 150, ngay: 500, maxAnh: 3, maxAnhB64: MAX_IMAGE_B64 },
   ma_ck: { gio: 60, ngay: 300 },
+  nhan_xet: { gio: 150, ngay: 600 },
   nghi_quyet: { gio: 30, ngay: 100 },
   danh_gia: { gio: 20, ngay: 80 },
   tham_dinh: { gio: 10, ngay: 40 }
@@ -498,7 +499,7 @@ async function goiGeminiMotLan(o, timeoutMs, model, key) {
     if (!r.ok) {
       const e = loiCo(r.status);
       // Chỉ giữ thông báo lỗi ngắn của Google (không chứa dữ liệu người dùng) để chẩn đoán.
-      try { const j = await r.json(); e.chiTiet = `${model}: ${String(j && j.error && j.error.message || '').slice(0, 160)}`; } catch (x) { e.chiTiet = model; }
+      try { const j = await r.json(); e.chiTiet = `${model}: ${String(j && j.error && j.error.message || '').slice(0, 160)}`; e.hetNgay = r.status === 429 && /PerDay/.test(JSON.stringify(j.error.details || '')); } catch (x) { e.chiTiet = model; }
       throw e;
     }
     const data = await r.json();
@@ -559,7 +560,7 @@ async function goiGemini(o, deadline) {
   const ds = (process.env.AI_UU_TIEN || '').toLowerCase() === 'claude' ? [...claude, ...gemini] : [...gemini, ...claude];
   if (!ds.length) throw loiCo(401, 'no_provider');
   const CHO = [3000, 8000];
-  let lastErr;
+  let lastErr, hetNgay = true;
   for (const nc of ds) {
     for (let i = 0; i <= CHO.length; i++) {
       const con = deadline - Date.now();
@@ -578,6 +579,7 @@ async function goiGemini(o, deadline) {
         throw loiCo(401, 'no_key');
       } catch (e) {
         lastErr = e;
+        hetNgay = hetNgay && !!e.hetNgay;
         if (e.status === 403) e.status = 401;
         const doiNhaCungCap = [429, 500, 503].includes(e.status) || (e.status === 401 && ds.length > 1);
         if (!doiNhaCungCap) throw e;
@@ -586,6 +588,7 @@ async function goiGemini(o, deadline) {
       }
     }
   }
+  if (lastErr) lastErr.hetNgay = hetNgay; // mọi model đều hết lượt trong ngày: chờ thêm cũng vô ích
   throw lastErr;
 }
 
@@ -1872,6 +1875,65 @@ async function cheDoMaCk(body) {
   return kq;
 }
 
+// ===== Nhận xét ngắn cho bảng các mã có dư nợ trên 5% vốn chủ sở hữu =====
+// Phiếu số liệu do code lập → AI viết theo văn mẫu → code soát từng số; không đạt thì cho AI sửa tối đa 2 lần, sau cùng dùng câu dựng sẵn.
+const NX = require('../lib/nhan_xet_ngan');
+const VM = require('../lib/nhan_xet_van_mau');
+let PHIEU_MAU = {};
+try { PHIEU_MAU = require('../lib/nhan_xet_phieu_mau'); } catch (e) { /* chưa tạo phiếu mẫu */ }
+async function layPhieu(body) {
+  const ma = body.ma, loiCua = {};
+  const [vci, vnd, jg, je, kbs] = await Promise.all([
+    layVci(ma).catch(e => { loiCua.vci = e; return null; }),
+    layVnd(ma).then(NX.dauVndVeVci).catch(e => { loiCua.vnd = e; return null; }),
+    layJson(`${VND_BASE}/stock_prices?sort=date&q=code:${ma}&size=20&fields=date,close,nmVolume`, VND_H, 10000).catch(() => null),
+    layJson(`${VND_BASE}/events?q=code:${ma}~group:stockAlert~locale:VN&sort=effectiveDate:desc&size=50`, VND_H, 10000).catch(() => null),
+    layJson(`https://kbbuddywts.kbsec.com.vn/iis-server/investment/stock/finance-info/${ma}?page=1&pageSize=8&type=KQKD&unit=1000&termtype=2&languageid=1`, { Accept: 'application/json', 'User-Agent': 'Mozilla/5.0' }, 10000).catch(() => null)
+  ]);
+  const coSo = d => d && d.BALANCE_SHEET && (d.BALANCE_SHEET.quarters || []).length;
+  const chinh = coSo(vci) ? vci : vnd;
+  if (!coSo(chinh)) throw (loiCua.vci && loiCua.vci.status !== 404 ? loiCua.vci : loiCo(404, 'vci_empty'));
+  const g = ((jg && jg.data) || []).filter(x => typeof x.close === 'number');
+  const gia = g.length ? { kl20: g.reduce((s, x) => s + (Number(x.nmVolume) || 0), 0) / g.length } : null;
+  const ngay = s => String(s || '').slice(0, 10);
+  const su_kien = je && Array.isArray(je.data) ? je.data.map(x => ({ loai: x.type, ngay: ngay(x.effectiveDate || x.disclosureDate), het: ngay(x.expiredDate), ten: String(x.typeDesc || x.type || ''), ghi_chu: String(x.note || '').replace(/\s+/g, ' ').trim().replace(/[.;]+$/, '').slice(0, 160) })) : null;
+  const canhBaoKbs = body.nam && body.quy ? [] : NX.soatKbs([chinh, chinh === vci ? vnd : null], kbs);
+  return NX.lapPhieu(chinh, { canh_bao_kbs: canhBaoKbs, ma, nam: body.nam, quy: body.quy, nguon2: chinh === vci ? vnd : null, gia, su_kien });
+}
+async function vietNhanXet(p, deadline, tuyChon) {
+  const o = tuyChon || {}, nhatKy = [];
+  // Mã và kỳ đã có văn mẫu: dùng thẳng bài đó, miễn là số liệu hiện tại vẫn khớp từng con số.
+  if (!o.bo_mau && p.ky === VM.KY_MAU && VM.VAN_MAU[p.ma] && !NX.soat(VM.VAN_MAU[p.ma], p, VM.TU_CAM).length) return { van: VM.VAN_MAU[p.ma], nguon: 'mau', nhat_ky: nhatKy };
+  if (dsKhoa().length || coClaude()) {
+    const mau = VM.chonMau(p, PHIEU_MAU, 4).map((m, i) => `=== VÍ DỤ ${i + 1} ===\n${NX.phieuChu(PHIEU_MAU[m])}\nBÀI VIẾT MẪU:\n${VM.VAN_MAU[m]}`).join('\n\n');
+    let them = '', soLoiGoi = 0;
+    for (let lan = 0; lan < 3;) {
+      if (deadline - Date.now() < 35000) break;
+      try {
+        const txt = await goiGemini({ parts: [{ text: `${mau}\n\n=== PHIẾU CẦN VIẾT ===\n${NX.phieuChu(p)}${them}` }], system: VM.QUY_TAC, json: true, maxOut: 8192, thinking: 'low', phu: true }, Math.min(deadline, Date.now() + 45000));
+        lan++;
+        const j = extractJson(txt), van = NX.chuanHoa(j && typeof j.nhan_xet === 'string' ? j.nhan_xet : '');
+        const loi = NX.soat(van, p, VM.TU_CAM);
+        nhatKy.push({ van, loi });
+        if (!loi.length) return { van, nguon: 'ai', nhat_ky: nhatKy };
+        them = `\n\n=== BÀI VỪA VIẾT CHƯA ĐẠT ===\n${van}\nLỖI PHẢI SỬA:\n${loi.slice(0, 8).map(x => '- ' + x).join('\n')}\nViết lại cả đoạn, giữ giọng văn, sửa hết các lỗi trên.`;
+      } catch (e) {
+        nhatKy.push({ loi_goi: `${e.status || ''} ${e.message || ''} ${e.chiTiet || ''}`.trim() });
+        // Hết hạn mức theo phút hoặc quá tải: chờ rồi gọi lại, tối đa 3 lần; lỗi khác thì dùng câu dựng sẵn.
+        if (e.hetNgay || ![429, 503, 504].includes(e.status) || ++soLoiGoi > 3 || deadline - Date.now() < 65000) break;
+        if (e.status === 429) await new Promise(r => setTimeout(r, 20000));
+      }
+    }
+  }
+  return { van: NX.chuanHoa(NX.vietSan(p)), nguon: 'dung_san', nhat_ky: nhatKy };
+}
+async function cheDoNhanXet(body, deadline) {
+  const p = await layPhieu(body);
+  const [v, k] = await Promise.all([vietNhanXet(p, deadline || Date.now() + DEADLINE_MS), layKbsKy(p.ma, false, p.nam, p.quy).catch(() => null)]);
+  return { nhan_xet: { ma: p.ma, ten: p.ten, nganh: p.nganh, ky: p.ky, van: [v.van, p.cau_them].filter(Boolean).join(' '), nguon_van: v.nguon, muc: p.ket_luan.muc, bang: p.bang, canh_bao: p.canh_bao, doi_chieu: p.doi_chieu,
+    loai_bao_cao: (k && k.loai) || null, tinh_trang: (k && k.tinh_trang) || null } };
+}
+
 // ===== Kiểm tra đầu vào =====
 function kiemTraAnh(images, cfg) {
   if (!Array.isArray(images) || !images.length) return 'Thiếu ảnh trang.';
@@ -1890,6 +1952,11 @@ function validateInput(body) {
   if (typeof body.token !== 'string') return 'Phiên làm việc không hợp lệ, hãy tải lại trang.';
   const cheDo = body.che_do === undefined ? 'trich_xuat' : body.che_do;
   if (!CHE_DO[cheDo]) return 'Chế độ không hợp lệ.';
+  if (cheDo === 'nhan_xet') {
+    if (typeof body.ma !== 'string' || !/^[A-Z0-9]{3}$/.test(body.ma)) return 'Mã chứng khoán không hợp lệ (3 ký tự).';
+    if (body.nam === undefined && body.quy === undefined) return null;
+    return Number.isInteger(body.nam) && body.nam >= 2018 && body.nam <= 2100 && Number.isInteger(body.quy) && body.quy >= 1 && body.quy <= 4 ? null : 'Kỳ không hợp lệ.';
+  }
   if (cheDo === 'ma_ck') {
     if (body.ma === undefined && body.tim !== undefined) {
       const t = body.tim;
@@ -1924,7 +1991,8 @@ function validateInput(body) {
 function traLoi(res, e, cheDo) {
   console.error('ai_error', cheDo, e.status || '-', e.message || '-', e.chiTiet || '');
   if (e.message === 'no_statements') return fail(res, 422, 'Không tìm thấy Bảng cân đối, Kết quả kinh doanh hay Lưu chuyển tiền tệ trong file. Hãy kiểm tra đây có đúng là BCTC không.');
-  if (cheDo === 'ma_ck') {
+  if (e.message === 'chua_co_ky') return fail(res, 404, `Chưa có BCTC của kỳ này; kỳ mới nhất đang có là ${e.ky_moi_nhat}.`);
+  if (cheDo === 'ma_ck' || cheDo === 'nhan_xet') {
     if (e.message === 'khong_tim_thay_ma') return fail(res, 404, 'Không tìm thấy mã cổ phiếu niêm yết khớp với doanh nghiệp trong PDF.');
     if (e.status === 404) return fail(res, 404, 'Không có dữ liệu báo cáo tài chính cho mã này. Hãy kiểm tra lại mã. Lưu ý: chứng chỉ quỹ ETF, chứng quyền, trái phiếu không có BCTC doanh nghiệp để phân tích; mã mới niêm yết có thể chưa có dữ liệu.');
     return fail(res, 502, 'Không lấy được dữ liệu từ nguồn dữ liệu chứng khoán lúc này. Vui lòng thử lại sau hoặc tải PDF.');
@@ -1969,7 +2037,7 @@ module.exports = async (req, res) => {
     const invalid = validateInput(body);
     if (invalid) return fail(res, 400, invalid);
     cheDo = body.che_do || 'trich_xuat';
-    if (cheDo !== 'ma_ck' && !dsKhoa().length && !coClaude()) return fail(res, 500, 'Máy chủ chưa được cấu hình. Vui lòng liên hệ quản trị viên.');
+    if (cheDo !== 'ma_ck' && cheDo !== 'nhan_xet' && !dsKhoa().length && !coClaude()) return fail(res, 500, 'Máy chủ chưa được cấu hình. Vui lòng liên hệ quản trị viên.');
 
     const tk = verifyToken(body.token, Date.now());
     if (tk === 'too_fast') return fail(res, 429, 'Thao tác quá nhanh, vui lòng thử lại sau vài giây.', { retry_after: 3 });
@@ -1985,6 +2053,7 @@ module.exports = async (req, res) => {
     try {
       let kq;
       if (cheDo === 'ma_ck') kq = await cheDoMaCk(body);
+      else if (cheDo === 'nhan_xet') kq = await cheDoNhanXet(body, deadline);
       else if (cheDo === 'nghi_quyet') kq = await cheDoNghiQuyet(body, deadline);
       else if (cheDo === 'ocr') kq = await cheDoOcr(body, deadline);
       else if (cheDo === 'dinh_vi') kq = await cheDoDinhVi(body, deadline);
@@ -2002,4 +2071,4 @@ module.exports = async (req, res) => {
 };
 
 module.exports.config = { maxDuration: 300 };
-module.exports._internal = { quyTacChoMa, themBienDong, chuanHoaJSON, toNum, verifyToken, makeToken, vciTuMa, layVci, layVnd, layKbsKy, cheDoMaCk, cheDoNghiQuyet, cheDoThamDinh, taiLieuIR, nhanDienNganh, SYSTEM_INSTRUCTION, CDKT_KEYS, KQKD_KEYS, LCTT_KEYS, NH_KEYS, CK_KEYS, BH_KEYS, TM_SPEC };
+module.exports._internal = { quyTacChoMa, themBienDong, chuanHoaJSON, toNum, verifyToken, makeToken, vciTuMa, layVci, layVnd, layKbsKy, cheDoMaCk, cheDoNhanXet, layPhieu, vietNhanXet, cheDoNghiQuyet, cheDoThamDinh, taiLieuIR, nhanDienNganh, SYSTEM_INSTRUCTION, CDKT_KEYS, KQKD_KEYS, LCTT_KEYS, NH_KEYS, CK_KEYS, BH_KEYS, TM_SPEC };

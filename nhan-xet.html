@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nhận xét các mã trên 5% vốn chủ sở hữu – Soi BCTC</title>
+<meta name="color-scheme" content="light dark">
+<style>
+:root{--bg:#f5f6f8;--surface:#fff;--surface-2:#eef1f4;--text:#14171c;--muted:#5a6371;--border:#dce0e6;--accent:#1b5fd0;--accent-ink:#fff;--vang:#8a5000;--vang-bg:#fff3d6;--do:#c0262d;--r:12px}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1115;--surface:#161a20;--surface-2:#1e232b;--text:#e7eaef;--muted:#9aa3b1;--border:#2a303a;--accent:#6c9eff;--accent-ink:#0a1220;--vang:#f3b94d;--vang-bg:#3a2b0f;--do:#ff6b70}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+.wrap{max-width:1080px;margin:0 auto;padding:0 16px}
+header{background:var(--surface);border-bottom:1px solid var(--border)}header .wrap{display:flex;gap:16px;align-items:center;justify-content:space-between;min-height:56px}
+header b{font-size:17px}a{color:var(--accent)}
+main{padding:24px 0 48px}h1{font-size:21px;margin:0 0 4px;text-wrap:balance}p{margin:0 0 12px}.mo{color:var(--muted)}
+.the{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:16px;margin-top:16px}
+.nhap{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+#tha{border:1.5px dashed var(--border);border-radius:10px;padding:24px 16px;text-align:center;min-height:132px;display:flex;flex-direction:column;justify-content:center;gap:8px;align-items:center}#tha.keo{border-color:var(--accent);background:var(--surface-2)}
+textarea{width:100%;font:inherit;color:inherit;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px 12px;resize:vertical}
+button,.nut{font:inherit;font-weight:600;border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:9px;padding:9px 16px;min-height:42px;cursor:pointer;display:inline-flex;align-items:center}
+.chinh{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}button:disabled{opacity:.5;cursor:default}
+button:focus-visible,textarea:focus-visible,.nut:focus-within,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.hang{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.cach{justify-content:space-between}
+.tb{background:var(--vang-bg);color:var(--vang);border-radius:9px;padding:10px 12px;margin-top:12px}.loi{color:var(--do)}
+.ma{border-top:1px solid var(--border);padding:16px 0;display:grid;grid-template-columns:120px 1fr;gap:16px}.ma:first-child{border-top:0;padding-top:0}
+.ma h2{font-size:18px;margin:0}.ma small{display:block;color:var(--muted)}.ma textarea{min-height:120px;line-height:1.6;field-sizing:content}
+details{margin-top:8px}summary{cursor:pointer;color:var(--muted)}.cuon{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13.5px;font-variant-numeric:tabular-nums;margin-top:8px}th,td{padding:6px 8px;border-bottom:1px solid var(--border);text-align:right;white-space:nowrap}th:first-child,td:first-child{text-align:left}
+ul.luu{margin:8px 0 0;padding-left:18px;color:var(--vang)}
+@media (max-width:720px){.nhap,.ma{grid-template-columns:1fr}.ma{gap:8px}}
+</style>
+</head>
+<body>
+<header><div class="wrap"><b>Soi BCTC</b><a href="./">Phân tích một mã</a></div></header>
+<main class="wrap">
+  <h1>Nhận xét các mã trên 5% vốn chủ sở hữu</h1>
+  <p class="mo">Tải bảng danh sách mã lên, nhận lại đúng file đó với ô nhận xét đã điền theo BCTC quý gần nhất. File được xử lý trên máy bạn, chỉ mã chứng khoán được gửi đi.</p>
+  <section class="the">
+    <div class="nhap">
+      <div id="tha"><label class="nut" for="tep">Chọn file Word hoặc Excel</label><input id="tep" type="file" accept=".docx,.xlsx" style="position:absolute;opacity:0;width:1px;height:1px"><span class="mo" id="ten-tep">hoặc kéo thả file .docx, .xlsx vào đây</span></div>
+      <div><label for="dan" class="mo">Hoặc dán danh sách mã, mỗi dòng một mã, kèm tỷ lệ nếu có</label><textarea id="dan" rows="4" placeholder="VHM 9,66%&#10;SBT 9,65%" spellcheck="false"></textarea></div>
+    </div>
+    <div class="hang" style="margin-top:14px"><button class="chinh" id="chay" disabled>Viết nhận xét</button><span class="mo" id="tt" role="status" aria-live="polite"></span></div>
+    <div id="bao" class="tb" hidden></div>
+  </section>
+  <section class="the" id="kq" hidden>
+    <div class="hang cach" style="margin-bottom:16px"><span class="mo" id="dem"></span><span class="hang"><button id="chep">Chép bảng</button><button class="chinh" id="tai">Tải file đã điền</button></span></div>
+    <div id="ds"></div>
+  </section>
+</main>
+<script src="lib/dien_form.js"></script>
+<script>
+(() => {
+  'use strict';
+  const $ = s => document.querySelector(s), F = DienForm, TOI_DA = 60;
+  const CUNG_MAY = /\.vercel\.app$|^localhost$|^127\.0\.0\.1$/.test(location.hostname), API = CUNG_MAY ? '/api/analyze' : 'https://bctc-eta.vercel.app/api/analyze';
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])), ngu = ms => new Promise(r => setTimeout(r, ms));
+  const st = { form: null, ten: '', ds: [], chay: false };
+  const NGUON = { mau: 'Văn mẫu của Claude', ai: 'AI viết, đã dò số', dung_san: 'Câu dựng sẵn (AI bận)' };
+
+  let kho = [], dangLay = null;
+  async function token() {
+    kho = kho.filter(x => Date.now() - x.luc < 13 * 60000);
+    if (!kho.length) {
+      dangLay = dangLay || (async () => { const r = await fetch(API + '?so=8', { cache: 'no-store', credentials: 'omit' }), j = await r.json().catch(() => null); if (!r.ok || !j || !j.ok) throw new Error((j && j.loi) || 'Không kết nối được máy chủ.'); (j.tokens || [j.token]).forEach(t => kho.push({ t, luc: Date.now() })); })().finally(() => { dangLay = null; });
+      await dangLay; if (!kho.length) return token();
+    }
+    const x = kho.shift(), cho = 3500 - (Date.now() - x.luc); if (cho > 0) await ngu(cho); return x.t;
+  }
+  async function goi(ma, lan = 0) {
+    const r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'omit', body: JSON.stringify({ token: await token(), website: '', che_do: 'nhan_xet', ma }) });
+    const j = await r.json().catch(() => null);
+    if (r.ok && j && j.ok) return j.nhan_xet;
+    if (lan < 1 && ((j && j.het_han_token) || r.status >= 502)) { await ngu(2000); return goi(ma, lan + 1); }
+    throw new Error((j && j.loi) || `Máy chủ gặp lỗi (mã ${r.status}).`);
+  }
+
+  const bao = s => { $('#bao').hidden = !s; $('#bao').textContent = s || ''; };
+  const capNut = () => { $('#chay').disabled = st.chay || !(st.form || F.docChu($('#dan').value).length); };
+  async function nhanTep(f) {
+    if (!f) return;
+    bao(''); st.form = null; $('#kq').hidden = true;
+    try {
+      const form = await F.moForm(await f.arrayBuffer(), f.name);
+      if (!form.ma.length) throw new F.LoiForm('Không tìm thấy bảng có cột "Mã" trong file. Bảng cần có dòng tiêu đề và mỗi mã một dòng.');
+      st.form = form; st.ten = f.name; $('#ten-tep').textContent = `${f.name}: ${new Set(form.ma.map(x => x.ma)).size} mã`;
+      if (!form.co_cot) bao('Bảng trong file không có cột nhận xét, nên kết quả sẽ tải về thành một bảng Word riêng.');
+    } catch (e) { $('#ten-tep').textContent = f.name; bao(e instanceof F.LoiForm ? e.message : 'Không đọc được file này. Hãy lưu lại dưới dạng .docx hoặc .xlsx rồi thử lại.'); }
+    capNut();
+  }
+  $('#tep').onchange = e => { nhanTep(e.target.files[0]); e.target.value = ''; };
+  const tha = $('#tha'); ['dragover', 'dragleave', 'drop'].forEach(k => tha.addEventListener(k, e => { e.preventDefault(); tha.classList.toggle('keo', k === 'dragover'); if (k === 'drop') nhanTep(e.dataTransfer.files[0]); }));
+  $('#dan').oninput = () => { if ($('#dan').value.trim() && st.form) { st.form = null; $('#ten-tep').textContent = 'hoặc kéo thả file .docx, .xlsx vào đây'; bao(''); } capNut(); };
+
+  const fmt = v => (v === null || v === undefined ? '' : new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(v / 1e9));
+  function veMa(x) {
+    const k = x.kq, el = document.createElement('div'); el.className = 'ma';
+    el.innerHTML = `<div><h2>${esc(x.ma)}</h2>${x.pt ? `<small>${esc(String(Math.round(x.pt * 100) / 100).replace('.', ','))}% VCSH</small>` : ''}${k ? `<small>${esc(k.ky)}</small><small>${NGUON[k.nguon_van] || ''}</small>` : ''}</div><div>${k ? `<textarea aria-label="Nhận xét ${esc(x.ma)}"></textarea>${k.canh_bao.length ? `<ul class="luu">${k.canh_bao.map(c => `<li>${esc(c)}</li>`).join('')}</ul>` : ''}<details><summary>Số liệu đối chiếu (tỷ đồng)</summary><div class="cuon"><table><tr><th></th>${k.bang.cot.map(c => `<th>${esc(c)}</th>`).join('')}</tr>${k.bang.dong.map(d => `<tr><td>${esc(d.ten)}</td>${d.gt.map(v => `<td>${fmt(v)}</td>`).join('')}</tr>`).join('')}</table></div></details>` : `<p class="loi">${esc(x.loi)}</p>`}${!k || k.nguon_van === 'dung_san' ? '<button type="button" data-lai style="margin-top:8px">Viết lại</button>' : ''}</div>`;
+    const ta = el.querySelector('textarea'); if (ta) { ta.value = x.van; ta.oninput = () => { x.van = ta.value; }; }
+    const lai = el.querySelector('[data-lai]'); if (lai) lai.onclick = async () => { lai.disabled = true; lai.textContent = 'Đang viết…'; await viet(x); el.replaceWith(veMa(x)); tong(); };
+    return el;
+  }
+  async function viet(x) { try { x.kq = await goi(x.ma); x.van = [x.kq.van, F.cauHanMuc(x.pt)].filter(Boolean).join(' '); x.loi = ''; } catch (e) { if (!x.kq) { x.loi = e.message; x.van = ''; } } }
+  function tong() { const hong = st.ds.filter(x => !x.kq).length; $('#dem').textContent = `${st.ds.length - hong} mã có nhận xét${hong ? `, ${hong} mã chưa viết được` : ''}. Có thể sửa trực tiếp trước khi tải.`; $('#tai').textContent = st.form && st.form.co_cot ? 'Tải file đã điền' : 'Tải bảng Word'; }
+
+  $('#chay').onclick = async () => {
+    const goc = st.form ? st.form.ma : F.docChu($('#dan').value), co = new Map(); goc.forEach(x => { if (!co.has(x.ma)) co.set(x.ma, { ...x }); });
+    st.ds = [...co.values()].slice(0, TOI_DA); st.chay = true; capNut(); bao(''); $('#kq').hidden = true;
+    let xong = 0, i = 0; const tt = () => { $('#tt').textContent = `Đang viết ${xong}/${st.ds.length} mã…`; }; tt();
+    await Promise.all([0, 1, 2].map(async () => { while (i < st.ds.length) { await viet(st.ds[i++]); xong++; tt(); } }));
+    st.chay = false; capNut(); $('#tt').textContent = '';
+    $('#ds').replaceChildren(...st.ds.map(veMa)); tong(); $('#kq').hidden = false;
+    if (!CSS.supports('field-sizing', 'content')) document.querySelectorAll('.ma textarea').forEach(t => { t.style.height = t.scrollHeight + 4 + 'px'; });
+    const tb = [], k = st.ds.find(x => x.kq);
+    if (co.size > TOI_DA) tb.push(`Mỗi lần viết tối đa ${TOI_DA} mã, còn ${co.size - TOI_DA} mã chưa viết.`);
+    if (st.form && k) { const [, q, y] = /Q(\d)\/(\d+)/.exec(k.kq.ky), cu = F.kyCu(st.form.chu, +y, +q); if (cu.length) tb.push(`Số liệu trong nhận xét là ${k.kq.ky}, nhưng form còn chỗ ghi kỳ cũ: ${cu.slice(0, 6).join(', ')}. Công cụ không sửa phần này, hãy kiểm tra lại.`); }
+    bao(tb.join(' ')); $('#kq').scrollIntoView({ behavior: 'smooth' });
+  };
+  const bangRieng = () => { const cp = st.ds.some(x => x.pt), pt = x => (x.pt ? String((Math.round(x.pt * 100) / 100).toFixed(2)).replace('.', ',') + '%' : ''); return { cp, dong: st.ds.map((x, i) => [String(i + 1), x.ma, ...(cp ? [pt(x)] : []), x.van]) }; };
+  $('#tai').onclick = async () => {
+    try {
+      let u8, ten;
+      if (st.form && st.form.co_cot) { u8 = await st.form.dien(Object.fromEntries(st.ds.filter(x => x.van).map(x => [x.ma, x.van]))); ten = st.ten.replace(/(\.\w+)$/, ' - da nhan xet$1'); }
+      else { const b = bangRieng(); u8 = await F.taoWord('NHẬN XÉT CÁC MÃ CÓ DƯ NỢ TRÊN 5% VỐN CHỦ SỞ HỮU', '', [{ ten: 'STT', rong: 740, giua: 1 }, { ten: 'Mã CK', rong: 950, giua: 1, dam: 1 }, ...(b.cp ? [{ ten: '% VCSH', rong: 1050, giua: 1 }] : []), { ten: 'Nhận xét', rong: b.cp ? 7160 : 8210 }], b.dong); ten = 'Nhan xet cac ma tren 5% VCSH.docx'; }
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([u8])); a.download = ten; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    } catch (e) { bao('Không tạo được file. Hãy dùng "Chép bảng" rồi dán vào form.'); }
+  };
+  $('#chep').onclick = async () => { const b = bangRieng(); try { await navigator.clipboard.writeText(b.dong.map(d => d.join('\t')).join('\n')); $('#chep').textContent = 'Đã chép'; setTimeout(() => { $('#chep').textContent = 'Chép bảng'; }, 1800); } catch (e) { bao('Trình duyệt không cho chép. Hãy bấm tải bảng.'); } };
+})();
+</script>
+</body>
+</html>

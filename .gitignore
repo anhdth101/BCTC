@@ -3,6 +3,7 @@
 !.gitignore
 !.vercelignore
 !index.html
+!nhan-xet.html
 !package.json
 !vercel.json
 !api/

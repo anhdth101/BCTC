@@ -1,6 +1,7 @@
 # Chỉ deploy index.html và api/analyze.js. Không bao giờ đưa file chứa API key hay tài liệu lên web.
 *
 !index.html
+!nhan-xet.html
 !api
 api/*
 !api/analyze.js
